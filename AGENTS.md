@@ -1,5 +1,55 @@
 # AGENTS.md
 
+## このフォークについて
+
+このリポジトリは [tsukumijima/KonomiTV](https://github.com/tsukumijima/KonomiTV) を macOS (Apple Silicon / Intel) で動作させるためのフォークです。
+ブランチ `feature/macos-support` に macOS 対応パッチと EPGStation 連携機能が含まれています。
+
+### macOS 対応パッチの概要
+
+上流リポジトリから変更した箇所は以下の通りです:
+
+- **`server/app/constants.py`**: `LIBRARY_EXTENSION` を darwin では `''` に設定（macOS の実行ファイルは拡張子なし）
+- **`server/KonomiTV.py`**: arm64 アーキテクチャ認識、macOS で使えないエンコーダー (rkmppenc/QSVEncC/NVEncC/VCEEncC) をスキップ、内部ホストを `127.0.0.1` に変更（`127.0.0.77` は macOS でエイリアス設定が必要なため）、`uvloop` を Linux 限定に変更
+- **`server/app/config.py`**: `psutil.net_connections()` が macOS で `AccessDenied` / `PermissionError` を投げる問題に対処、`epgstation_url` フィールドを追加
+- **`server/app/utils/__init__.py`**: `GetPlatformEnvironment()` が macOS で `'macOS'` を返すよう追加
+- **`server/app/schemas.py`**: `VersionInformation.environment` の Literal 型に `'macOS'` を追加
+
+### サードパーティバイナリ (macOS 版)
+
+`server/thirdparty/` に配置する必要があるバイナリは以下の方法で用意します:
+- **FFmpeg**: `ln -sf /opt/homebrew/bin/ffmpeg server/thirdparty/FFmpeg/ffmpeg`
+- **tsreadex / psisiarc / psisimux**: 各リポジトリをクローンして `make` でビルドし配置
+- **Akebi HTTPS Server**: Go でビルドして配置
+
+### macOS 環境でのサーバー起動
+
+```bash
+cd server
+export PATH="$HOME/.local/bin:$PATH"  # poetry のパスを通す
+poetry run task serve   # または poetry run task dev
+```
+
+アクセス URL: `https://192-168-10-202.local.konomi.tv:7000/`（IP アドレスのドットをハイフンに変換）
+
+内部ホストが `127.0.0.1` のため、Akebi の設定も `127.0.0.1:7010` でリッスンするよう調整済みです。
+
+### EPGStation 連携 (Mirakurun バックエンド使用時)
+
+Mirakurun バックエンドで EPGStation と連携して録画予約を行うには、`config.yaml` に以下を設定します:
+
+```yaml
+general:
+  epgstation_url: 'http://<EPGStationのIP>:<ポート>/'
+```
+
+設定すると `POST /api/recording/reservations` が EPGStation の `POST /api/reserves` にプロキシされます。
+Android TV クライアント [Komorebi](https://github.com/BeerEgg2001/Komorebi) からの録画予約が無改造で動作します。
+
+番組 ID の変換式: `networkId × 10^10 + serviceId × 10^5 + eventId`（Mirakurun の `programId` 形式）
+
+---
+
 ## プロジェクト固有の注意事項
 
 - yarn や poetry はそれぞれ `client/` と `server/` のディレクトリに移動した状態で実行してください。ルートディレクトリにはパッケージ管理系のファイルは一切配置していません。
