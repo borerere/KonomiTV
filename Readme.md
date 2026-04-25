@@ -46,6 +46,7 @@
   - [KonomiTV にアクセスする](#konomitv-にアクセスする)
   - [デスクトップアプリ・スマホアプリとして使う](#デスクトップアプリスマホアプリとして使う)
   - [フィードバックのお願い](#フィードバックのお願い)
+  - [macOS (非公式)](#macos-非公式)
 - [付録](#付録)
   - [Twitter 実況機能について](#twitter-実況機能について)
     - [1. Chrome 拡張機能「GET cookies.txt LOCALLY」をインストールする](#1-chrome-拡張機能get-cookiestxt-locallyをインストールする)
@@ -685,6 +686,105 @@ KonomiTV サーバーは Windows サービス (Windows) / PM2 サービス (Linu
 みなさんからのフィードバックにすべて応えることはできませんが、いただいたフィードバックは KonomiTV の機能向上や改善に役立てさせていただきます！
 
 <img width="100%" src="https://github.com/user-attachments/assets/b262e652-bffc-4466-b5bb-005a3ec6db10"><br>
+
+### macOS (非公式)
+
+> [!WARNING]
+> macOS サポートは非公式です。公式には Windows / Linux のみがサポートされています。  
+> Mirakurun バックエンドのみで動作確認しています。エンコーダーは FFmpeg (ソフトウェアエンコード) のみ利用できます。
+
+このフォークの `feature/macos-support` ブランチには、macOS (Apple Silicon / Intel) で KonomiTV をネイティブ動作させるためのパッチが含まれています。
+
+#### 事前準備
+
+[Homebrew](https://brew.sh/) がインストールされている前提です。
+
+```bash
+brew install python@3.11 ffmpeg go
+```
+
+#### インストール
+
+```bash
+# このフォークの macOS ブランチをクローン
+git clone -b feature/macos-support https://github.com/borerere/KonomiTV.git
+cd KonomiTV
+
+# Poetry のインストール
+curl -sSL https://install.python-poetry.org | python3.11 -
+export PATH="$HOME/.local/bin:$PATH"
+
+# Python 依存関係のインストール
+cd server
+poetry install
+cd ..
+```
+
+#### サードパーティバイナリのビルド
+
+Linux 版のビルド済みバイナリは macOS では動作しないため、ソースからビルドします。
+
+```bash
+# tsreadex
+git clone https://github.com/xtne6f/tsreadex /tmp/tsreadex
+cd /tmp/tsreadex && make
+mkdir -p KonomiTV/server/thirdparty/tsreadex
+cp /tmp/tsreadex/tsreadex KonomiTV/server/thirdparty/tsreadex/
+
+# psisiarc
+git clone https://github.com/xtne6f/psisiarc /tmp/psisiarc
+cd /tmp/psisiarc && make
+mkdir -p KonomiTV/server/thirdparty/psisiarc
+cp /tmp/psisiarc/psisiarc KonomiTV/server/thirdparty/psisiarc/
+
+# psisimux
+git clone https://github.com/xtne6f/psisimux /tmp/psisimux
+cd /tmp/psisimux && make
+mkdir -p KonomiTV/server/thirdparty/psisimux
+cp /tmp/psisimux/psisimux KonomiTV/server/thirdparty/psisimux/
+
+# Akebi HTTPS Server
+git clone https://github.com/tsukumijima/Akebi /tmp/Akebi
+cd /tmp/Akebi && make build-https-server
+mkdir -p KonomiTV/server/thirdparty/Akebi
+cp /tmp/Akebi/akebi-https-server KonomiTV/server/thirdparty/Akebi/
+
+# FFmpeg (Homebrew のバイナリをシンボリックリンク)
+mkdir -p KonomiTV/server/thirdparty/FFmpeg
+ln -sf /opt/homebrew/bin/ffmpeg KonomiTV/server/thirdparty/FFmpeg/ffmpeg
+ln -sf /opt/homebrew/bin/ffprobe KonomiTV/server/thirdparty/FFmpeg/ffprobe
+```
+
+#### 設定ファイルの作成
+
+```bash
+cp KonomiTV/config.example.yaml KonomiTV/config.yaml
+```
+
+`config.yaml` を編集して以下を設定します。
+
+```yaml
+general:
+    backend: 'Mirakurun'
+    mirakurun_url: 'http://<MirakurunのIPアドレス>:40772/'
+    encoder: 'FFmpeg'
+```
+
+#### サーバーの起動
+
+```bash
+cd KonomiTV/server
+export PATH="$HOME/.local/bin:$PATH"
+poetry run task serve
+```
+
+#### アクセス
+
+起動後、Mac の IP アドレス（例: `192.168.1.10`）のドットをハイフンに変換した URL でアクセスします。
+
+```
+https://192-168-1-10.local.konomi.tv:7000/
+```
 
 ## 付録
 
