@@ -301,7 +301,13 @@ class _ServerSettingsServer(BaseModel):
         # ref: https://qiita.com/skokado/items/6e76762c68866d73570b
         current_process = psutil.Process()
         used_ports: list[int] = []
-        for conn in psutil.net_connections():
+        try:
+            net_connections = psutil.net_connections()
+        except (psutil.AccessDenied, PermissionError):
+            # macOS では権限不足で net_connections() が失敗することがある
+            ## その場合はポートチェックをスキップする
+            net_connections = []
+        for conn in net_connections:
             if conn.status == 'LISTEN':
                 if conn.pid is None:
                     continue

@@ -108,8 +108,9 @@ def main(
     ## AMD64 : Windows (x64)
     ## x86_64: Linux (x64)
     ## aarch64: Linux (arm64)
+    ## arm64  : macOS (Apple Silicon)
     current_arch = platform.machine()
-    if current_arch not in ['AMD64', 'x86_64', 'aarch64']:
+    if current_arch not in ['AMD64', 'x86_64', 'aarch64', 'arm64']:
         logging.error(f'KonomiTV は {current_arch} アーキテクチャに対応していません。')
         sys.exit(1)
 
@@ -120,8 +121,11 @@ def main(
         # x64 の場合、ARM のみの rkmppenc はチェックしない
         if current_arch in ['AMD64', 'x86_64'] and library_name == 'rkmppenc':
             continue
-        # arm64 の場合、x64 のみの QSVEncC・NVEncC・VCEEncC はチェックしない
-        if current_arch == 'aarch64' and library_name in ['QSVEncC', 'NVEncC', 'VCEEncC']:
+        # arm64 / aarch64 の場合、x64 のみの QSVEncC・NVEncC・VCEEncC はチェックしない
+        if current_arch in ['aarch64', 'arm64'] and library_name in ['QSVEncC', 'NVEncC', 'VCEEncC']:
+            continue
+        # macOS (arm64 / x86_64) の場合、rkmppenc はチェックしない
+        if sys.platform == 'darwin' and library_name == 'rkmppenc':
             continue
         if Path(library_path).is_file() is False:
             logging.error(f'{library_name} がサードパーティーライブラリとして配置されていないため、KonomiTV を起動できません。')
@@ -146,6 +150,11 @@ def main(
             '--custom-private-key', str(CONFIG.server.custom_https_private_key),
         ]
 
+    # macOS では 127.0.0.77 がデフォルトで利用できないため、127.0.0.1 を使う
+    ## Linux では Akebi との通信を 127.0.0.77 で行うことで外部からの直接アクセスを防いでいるが、
+    ## macOS では 127.0.0.1 を使い、ポート番号のみで分離する
+    internal_host = '127.0.0.1' if sys.platform == 'darwin' else '127.0.0.77'
+
     # Akebi HTTPS Server (HTTPS リバースプロキシ) を起動
     ## HTTP/2 対応と HTTPS 化を一手に行う Golang 製の特殊なリバースプロキシサーバー
     ## ログは server/logs/Akebi-HTTPS-Server.log に出力する
@@ -155,7 +164,7 @@ def main(
             [
                 LIBRARY_PATH['Akebi'],
                 '--listen-address', f'0.0.0.0:{CONFIG.server.port}',
-                '--proxy-pass-url', f'http://127.0.0.77:{CONFIG.server.port + 10}/',
+                '--proxy-pass-url', f'http://{internal_host}:{CONFIG.server.port + 10}/',
                 '--keyless-server-url', 'https://akebi.konomi.tv/',
                 *custom_https_certificate,  # カスタム HTTPS 証明書/秘密鍵を指定する引数を追加（指定されているときのみ）
             ],
@@ -173,8 +182,8 @@ def main(
         app = 'app.app:app',
         # リッスンするアドレス
         ## サーバーへのすべてのアクセスには一度 Akebi のリバースプロキシを通す
-        ## 混乱を避けるため、容易にアクセスされないだろう 127.0.0.77 のみでリッスンしている
-        host = '127.0.0.77',
+        ## macOS では 127.0.0.1 を使い（127.0.0.77 はデフォルト不可）、Linux では 127.0.0.77 を使う
+        host = internal_host,
         # リッスンするポート番号
         ## 指定されたポートに 10 を足したもの
         port = CONFIG.server.port + 10,
@@ -210,9 +219,11 @@ def main(
         # psycopg3 バックエンドが SelectorEventLoop しか対応していない件の対策らしいが、KonomiTV では SQLite を利用しているため問題ない
         # ref: https://github.com/tortoise/aerich/pull/251
         asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
-    else:
+    elif sys.platform == 'linux':
+        # Linux では uvloop をイベントループとして利用する
         import uvloop
         uvloop.install()
+    # macOS では標準の asyncio イベントループを利用する (uvloop は Linux 専用)
 
     # Uvicorn を起動
     ## 自動リロードモードと通常時で呼び方が異なる
