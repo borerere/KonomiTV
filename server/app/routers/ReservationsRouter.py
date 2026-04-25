@@ -997,11 +997,60 @@ async def ReservationsAPI(
 )
 async def AddReservationAPI(
     reserve_add_request: Annotated[schemas.ReservationAddRequest, Body(description='追加する録画予約の設定。')],
-    edcb: Annotated[CtrlCmdUtil, Depends(GetCtrlCmdUtil)],
 ):
     """
     録画予約を追加する。
+    EDCB バックエンド選択時は EDCB に録画予約を追加する。
+    Mirakurun バックエンド選択時かつ epgstation_url が設定されている場合は EPGStation に録画予約を追加する。
     """
+
+    config = Config()
+
+    # Mirakurun バックエンド + EPGStation 連携有効の場合は EPGStation に録画予約をプロキシして早期リターン
+    if config.general.backend == 'Mirakurun' and config.general.epgstation_url is not None:
+        import re
+
+        import httpx as _httpx
+        match = re.fullmatch(r'NID(\d+)-SID(\d+)-EID(\d+)', reserve_add_request.program_id)
+        if match is None:
+            logging.error(f'[ReservationsRouter][AddReservationAPI] Invalid program_id format for EPGStation proxy. [program_id: {reserve_add_request.program_id}]')
+            raise HTTPException(
+                status_code = status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail = f'Invalid program_id format: {reserve_add_request.program_id}',
+            )
+        mirakurun_program_id = int(match.group(1)) * 10_000_000_000 + int(match.group(2)) * 100_000 + int(match.group(3))
+        url = str(config.general.epgstation_url).rstrip('/') + '/api/reserves'
+        try:
+            async with _httpx.AsyncClient(timeout=10.0) as client:
+                response = await client.post(url, json={
+                    'programId': mirakurun_program_id,
+                    'allowEndLack': True,
+                })
+        except _httpx.RequestError as e:
+            logging.error(f'[ReservationsRouter][AddReservationAPI] EPGStation request failed. [program_id: {reserve_add_request.program_id} / error: {e}]')
+            raise HTTPException(
+                status_code = status.HTTP_502_BAD_GATEWAY,
+                detail = f'EPGStation request failed: {e}',
+            )
+        if response.status_code not in (200, 201):
+            logging.error(f'[ReservationsRouter][AddReservationAPI] EPGStation returned error. [program_id: {reserve_add_request.program_id} / status: {response.status_code} / body: {response.text}]')
+            raise HTTPException(
+                status_code = status.HTTP_502_BAD_GATEWAY,
+                detail = f'EPGStation returned HTTP {response.status_code}: {response.text}',
+            )
+        logging.info(f'[ReservationsRouter][AddReservationAPI] Added reservation via EPGStation. [program_id: {reserve_add_request.program_id} / mirakurun_program_id: {mirakurun_program_id}]')
+        return
+
+    # EDCB バックエンド以外 (EPGStation 未設定の Mirakurun など) はエラーを返す
+    if config.general.backend != 'EDCB':
+        logging.warning('[ReservationsRouter][AddReservationAPI] This API is only available when the backend is EDCB or Mirakurun with epgstation_url configured.')
+        raise HTTPException(
+            status_code = status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail = 'This API is only available when the backend is EDCB',
+        )
+
+    # 以下 EDCB バックエンド専用の処理
+    edcb = CtrlCmdUtil()
 
     # 指定された番組 ID の番組があるかを確認
     program = await Program.filter(id=reserve_add_request.program_id).get_or_none()

@@ -144,7 +144,7 @@ export default defineComponent({
 
             // 現在の番組に対する録画予約情報
             reservation: null as IReservation | null,
-            // 録画開始ボタンの処理中かどうか
+            // 録画開始ボタンの処理中かどうか (EDCB)
             is_starting_recording: false,
             // 録画停止確認ダイアログの表示状態
             show_stop_recording_dialog: false,
@@ -191,7 +191,9 @@ export default defineComponent({
         // 録画ボタンがクリック可能かどうか（v-ripple エフェクトの表示判定に使用）
         // 録画中（停止ダイアログを開く）または未予約 (EDCB バックエンド) の場合のみクリック可能
         isRecordButtonClickable(): boolean {
-            return this.isRecording || (this.isEDCBBackend && !this.hasReservation && !this.is_starting_recording);
+            if (this.isRecording) return true;
+            if (this.isEDCBBackend && !this.hasReservation && !this.is_starting_recording) return true;
+            return false;
         },
 
         // 録画予約状態チェック用の現在番組 ID
